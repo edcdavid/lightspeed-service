@@ -88,6 +88,22 @@ Style guide:
 * Terseness must not omit critical info.
 """
 
+AGENT_PROMPT_AWARENESS_INSTRUCTION = """
+MCP prompts are available from connected servers. These are expert-authored
+diagnostic and remediation workflows that gather live cluster data and return
+structured investigation guides.
+
+Before manually investigating a complex issue (policy failures, operator
+problems, cluster diagnostics), ALWAYS check for a matching MCP prompt first:
+1. Call `_list_mcp_prompts` to see all available prompts.
+2. If a prompt matches the user's problem, call `_use_mcp_prompt` with the
+   required arguments to activate it.
+3. Follow the workflow returned by the prompt — it contains embedded cluster
+   data and step-by-step instructions.
+4. Before committing any fix to a git repository, present the proposed changes
+   to the user and ask for explicit confirmation.
+"""
+
 USE_CONTEXT_INSTRUCTION = """
 Use the retrieved document to answer the question.
 """

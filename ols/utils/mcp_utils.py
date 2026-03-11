@@ -1,8 +1,9 @@
 """Utilities for parsing and validating MCP client headers."""
 
 import logging
-from typing import Optional, TypeAlias, TypedDict
+from typing import Any, Optional, TypeAlias, TypedDict
 
+from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools.structured import StructuredTool
 from langchain_mcp_adapters.client import MultiServerMCPClient
 
@@ -417,6 +418,91 @@ async def get_mcp_tools(
     # Fallback: return empty list if filtering failed
     logger.warning("No tools matched the query filter")
     return []
+
+
+class PromptInfo(TypedDict):
+    """Metadata for an MCP prompt discovered from a server."""
+
+    server: str
+    name: str
+    description: str
+    arguments: list[dict[str, Any]]
+
+
+async def gather_mcp_prompts(
+    mcp_servers: MCPServersDict,
+) -> list[PromptInfo]:
+    """Discover prompts from all configured MCP servers.
+
+    Opens a session to each server, calls ``list_prompts()``, and returns a
+    flat list of prompt metadata tagged with the originating server name.
+
+    Args:
+        mcp_servers: Dictionary mapping server names to their configurations.
+
+    Returns:
+        List of prompt metadata dicts from all successfully connected servers.
+    """
+    all_prompts: list[PromptInfo] = []
+    mcp_client = MultiServerMCPClient(mcp_servers)
+
+    for server_name in mcp_servers:
+        try:
+            async with mcp_client.session(server_name) as session:
+                result = await session.list_prompts()
+                for prompt in result.prompts:
+                    args: list[dict[str, Any]] = []
+                    if prompt.arguments:
+                        args = [
+                            {
+                                "name": a.name,
+                                "description": a.description or "",
+                                "required": a.required or False,
+                            }
+                            for a in prompt.arguments
+                        ]
+                    all_prompts.append(
+                        PromptInfo(
+                            server=server_name,
+                            name=prompt.name,
+                            description=prompt.description or "",
+                            arguments=args,
+                        )
+                    )
+            logger.info(
+                "Discovered %d prompts from MCP server '%s'",
+                sum(1 for p in all_prompts if p["server"] == server_name),
+                server_name,
+            )
+        except Exception as e:
+            logger.error(
+                "Failed to list prompts from MCP server '%s': %s", server_name, e
+            )
+
+    return all_prompts
+
+
+async def get_mcp_prompt(
+    mcp_servers: MCPServersDict,
+    server_name: str,
+    prompt_name: str,
+    arguments: dict[str, str] | None = None,
+) -> list[HumanMessage | AIMessage]:
+    """Fetch a specific prompt from an MCP server and return LangChain messages.
+
+    Args:
+        mcp_servers: Server configuration dict.
+        server_name: Name of the server that owns the prompt.
+        prompt_name: Name of the prompt to retrieve.
+        arguments: Optional arguments to pass to the prompt handler.
+
+    Returns:
+        List of LangChain HumanMessage / AIMessage objects.
+    """
+    mcp_client = MultiServerMCPClient(mcp_servers)
+    return await mcp_client.get_prompt(
+        server_name, prompt_name, arguments=arguments
+    )
 
 
 def build_mcp_config(

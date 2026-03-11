@@ -24,7 +24,13 @@ from ols.customize import reranker
 from ols.src.prompts.prompt_generator import GeneratePrompt
 from ols.src.query_helpers.query_helper import QueryHelper
 from ols.src.tools.tools import execute_tool_calls
-from ols.utils.mcp_utils import ClientHeaders, get_mcp_tools
+from ols.src.tools.prompt_tools import build_prompt_tools
+from ols.utils.mcp_utils import (
+    ClientHeaders,
+    build_mcp_config,
+    gather_mcp_prompts,
+    get_mcp_tools,
+)
 from ols.utils.token_handler import TokenHandler
 
 logger = logging.getLogger(__name__)
@@ -248,6 +254,7 @@ class DocsSummarizer(QueryHelper):
         query: str,
         rag_retriever: Optional[BaseRetriever] = None,
         history: Optional[MessageHistory] = None,
+        has_mcp_prompts: bool = False,
     ) -> tuple[ChatPromptTemplate, dict[str, str], list[RagChunk], bool]:
         """Summarize the given query based on the provided conversation context.
 
@@ -255,6 +262,7 @@ class DocsSummarizer(QueryHelper):
             query: The query to be summarized.
             rag_retriever: The retriever to get RAG data/context.
             history: The history of the conversation (if available).
+            has_mcp_prompts: Whether MCP prompts are available from servers.
 
         Returns:
             A tuple containing the final prompt, input values, RAG chunks,
@@ -276,6 +284,7 @@ class DocsSummarizer(QueryHelper):
             [AIMessage("sample")],
             self._system_prompt,
             self._has_mcp_tools,
+            has_mcp_prompts=has_mcp_prompts,
         ).generate_prompt(self.model)
         max_tokens_for_tools = (
             self.model_config.parameters.max_tokens_for_tools
@@ -329,6 +338,7 @@ class DocsSummarizer(QueryHelper):
             history,
             self._system_prompt,
             self._has_mcp_tools,
+            has_mcp_prompts=has_mcp_prompts,
         ).generate_prompt(self.model)
 
         # Tokens-check: We trigger the computation of the token count
@@ -592,13 +602,38 @@ class DocsSummarizer(QueryHelper):
         Yields:
             StreamedChunk objects representing parts of the response
         """
-        final_prompt, llm_input_values, rag_chunks, truncated = self._prepare_prompt(
-            query, rag_retriever, history
-        )
-        messages = final_prompt.model_copy()
-
         # Get all MCP tools (will handle tools_rag population and filtering)
         all_mcp_tools = await get_mcp_tools(query, self.user_token, self.client_headers)
+
+        # Discover MCP prompts and create synthetic tools when prompts exist
+        has_mcp_prompts = False
+        if self._has_mcp_tools:
+            try:
+                servers_config = build_mcp_config(
+                    config.mcp_servers.servers,
+                    self.user_token,
+                    self.client_headers,
+                )
+                if servers_config:
+                    prompts_list = await gather_mcp_prompts(servers_config)
+                    if prompts_list:
+                        has_mcp_prompts = True
+                        prompt_tools = build_prompt_tools(
+                            servers_config, prompts_list
+                        )
+                        all_mcp_tools.extend(prompt_tools)
+                        logger.info(
+                            "Added %d prompt tools (%d prompts discovered)",
+                            len(prompt_tools),
+                            len(prompts_list),
+                        )
+            except Exception as e:
+                logger.error("Failed to gather MCP prompts: %s", e)
+
+        final_prompt, llm_input_values, rag_chunks, truncated = self._prepare_prompt(
+            query, rag_retriever, history, has_mcp_prompts=has_mcp_prompts
+        )
+        messages = final_prompt.model_copy()
 
         with TokenMetricUpdater(
             llm=self.bare_llm,

@@ -27,6 +27,7 @@ class GeneratePrompt:
         history: list[BaseMessage] = [],
         system_instruction: str = prompts.QUERY_SYSTEM_INSTRUCTION,
         tool_call: bool = False,
+        has_mcp_prompts: bool = False,
     ) -> None:
         """Initialize prompt generator."""
         self._query = query
@@ -34,6 +35,7 @@ class GeneratePrompt:
         self._history = history
         self._sys_instruction = system_instruction
         self._tool_call = tool_call
+        self._has_mcp_prompts = has_mcp_prompts
 
     def generate_prompt(self, model: str) -> tuple[ChatPromptTemplate, dict]:
         """Generate prompt."""
@@ -48,6 +50,12 @@ class GeneratePrompt:
             agent_instructions = (
                 agent_instructions + "\n" + prompts.AGENT_SYSTEM_INSTRUCTION.strip()
             )
+            if self._has_mcp_prompts:
+                agent_instructions = (
+                    agent_instructions
+                    + "\n"
+                    + prompts.AGENT_PROMPT_AWARENESS_INSTRUCTION.strip()
+                )
             sys_intruction = sys_intruction + "\n" + agent_instructions
 
         if len(self._rag_context) > 0:
