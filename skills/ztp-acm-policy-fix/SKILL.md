@@ -23,7 +23,7 @@ provide it.
 ## Workflow
 
 ```
-1. Diagnose (retrieve + analyze)  →  2. Trace to Git Source  →  3. Fix Source  →  4. Commit + Push
+1. Diagnose (retrieve + analyze)  →  2. Trace to Source  →  3. Fix Source  →  3b. User Confirms  →  4. Commit + Push
 ```
 
 The critical rules for fixing are in Step 3. For edge cases, read the content
@@ -237,25 +237,47 @@ Key schema differences:
 
 ---
 
-## Step 4: Apply the Fix
+## Step 3b: Confirm with the User Before Applying
 
-### 4a. Edit the source file
+**You MUST NOT commit or push until the user explicitly approves.**
 
-Using your git tools, make the necessary changes to the PGT/PG source file
-in the git repository. Follow the critical rules above.
+After determining the fix in Step 3, present all proposed changes as a
+unified patch. To produce the patch:
 
-### 4b. Validate locally (if possible)
+1. Write the proposed changes to the files using your git tools.
+2. Use a git-diff tool (e.g. unstaged diff) to generate the unified diff
+   covering all modified and new files together.
+3. Present the full patch output to the user.
+
+If a git-diff tool is unavailable, construct the patch manually in unified
+diff format (`---`/`+++`, `@@` hunks, `+`/`-` lines).
+
+In 1-3 sentences, explain what the patch does and why it fixes the diagnosed
+issue. Reference the specific status reason from Step 1 (e.g., "This adds
+the missing CatalogSource that the Subscription depends on, resolving the
+'K8s missing' status").
+
+Ask the user to confirm with clear phrasing such as: "Shall I commit and
+push this change?" Do NOT proceed to Step 4 until the user explicitly
+approves. If the user requests modifications, revise the changes, regenerate
+the patch, and present it again.
+
+---
+
+## Step 4: Validate, Commit, Push
+
+### 4a. Validate locally (if possible)
 
 If you can run kustomize: `kustomize build --enable-alpha-plugins <path>`
 and inspect the rendered Policy YAML to confirm correctness.
 
-### 4c. Commit and push
+### 4b. Commit and push
 
 Using your git tools, stage the modified files, commit with a descriptive
 message following this pattern: `fix(<policy-name>): <brief description>`,
 and push to the branch matching the ArgoCD Application's `targetRevision`.
 
-### 4d. Verify sync
+### 4c. Verify sync
 
 After pushing, re-check the ArgoCD Application status and then re-check
 policy compliance on the hub to confirm the fix took effect.
