@@ -219,7 +219,15 @@ class DocsSummarizer(QueryHelper):
             logger.debug("Using llm to answer the query without reference content")
 
         if config.skills_rag is not None:
-            skill, score = config.skills_rag.retrieve_skill(query)
+            skill_query = query
+            if history:
+                history_text = " ".join(
+                    msg.content
+                    for msg in history[-4:]
+                    if isinstance(msg.content, str)
+                )
+                skill_query = f"{history_text} {query}"
+            skill, score = config.skills_rag.retrieve_skill(skill_query)
             if skill is not None:
                 logger.info(
                     "Injecting skill '%s' (score=%.3f) into context",
